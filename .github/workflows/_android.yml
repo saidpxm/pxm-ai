@@ -1,0 +1,189 @@
+name: Android build
+
+# Reusable workflow for the shared Capacitor Android shell. Release publishing
+# passes require_signing=true so an unsigned APK can never be published.
+
+on:
+  workflow_call:
+    inputs:
+      require_signing:
+        description: Fail unless a release keystore signs the APK.
+        type: boolean
+        default: false
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+      ANDROID_KEY_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android arm64 · APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+          cache-dependency-path: |
+            apps/desktop-mobile/android/**/*.gradle
+            apps/desktop-mobile/android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform and build tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager --install "platforms;android-37.0" "build-tools;37.0.0" "platform-tools"
+
+      - name: Install JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared web UI
+        run: pnpm --filter @pxm/desktop-mobile build
+
+      - name: Sync Capacitor project and verify hardening
+        run: pnpm --filter @pxm/desktop-mobile android:sync
+
+      - name: Configure release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            if [ "${{ inputs.require_signing }}" = "true" ]; then
+              echo "::error::ANDROID_KEYSTORE_BASE64 is required to publish a signed release APK."
+              exit 1
+            fi
+            echo "No Android keystore configured; building an unsigned release APK for compile and shrinker verification."
+            exit 0
+          fi
+          for name in ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is required together with ANDROID_KEYSTORE_BASE64."
+              exit 1
+            fi
+          done
+          umask 077
+          keystore="$RUNNER_TEMP/pxm-release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          test -s "$keystore"
+          echo "ANDROID_KEYSTORE_PATH=$keystore" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+          {
+            echo "ANDROID_KEYSTORE_PASSWORD<<PXM_SECRET_EOF"
+            printf '%s\n' "$ANDROID_KEYSTORE_PASSWORD"
+            echo "PXM_SECRET_EOF"
+          } >> "$GITHUB_ENV"
+          {
+            echo "ANDROID_KEY_PASSWORD<<PXM_SECRET_EOF"
+            printf '%s\n' "$ANDROID_KEY_PASSWORD"
+            echo "PXM_SECRET_EOF"
+          } >> "$GITHUB_ENV"
+
+      - name: Build release APK
+        working-directory: apps/desktop-mobile/android
+        env:
+          GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx2g
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Collect and verify APK
+        env:
+          REQUIRE_SIGNING: ${{ inputs.require_signing }}
+        run: |
+          apk_dir="$GITHUB_WORKSPACE/apps/desktop-mobile/android/app/build/outputs/apk/release"
+          out_dir="$GITHUB_WORKSPACE/release-artifacts"
+          mkdir -p "$out_dir"
+          if [ -f "$apk_dir/app-release.apk" ]; then
+            apk="$out_dir/PXM-AI-1.0.0-arm64.apk"
+            cp "$apk_dir/app-release.apk" "$apk"
+            apksigner="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner -type f | sort | tail -n 1)"
+            if [ -z "$apksigner" ]; then
+              echo "::error::apksigner was not found in the Android build tools."
+              exit 1
+            fi
+            "$apksigner" verify --verbose --print-certs "$apk"
+          else
+            if [ "$REQUIRE_SIGNING" = "true" ]; then
+              echo "::error::A signed release APK was required but no keystore was configured."
+              exit 1
+            fi
+            apk="$out_dir/PXM-AI-1.0.0-arm64-unsigned.apk"
+            cp "$apk_dir/app-release-unsigned.apk" "$apk"
+            echo "Collected unsigned release APK for CI verification only."
+          fi
+          echo "=== Merged manifest hardening check ==="
+          aapt2="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name aapt2 -type f | sort | tail -n 1)"
+          if [ -z "$aapt2" ]; then
+            echo "::error::aapt2 was not found in the Android build tools."
+            exit 1
+          fi
+          manifest="$("$aapt2" dump xmltree "$apk" --file AndroidManifest.xml)"
+          for pattern in \
+            'android\.permission\.INTERNET' \
+            'allowBackup(\([^)]*\))?=false' \
+            'fullBackupContent(\([^)]*\))?=false' \
+            'usesCleartextTraffic(\([^)]*\))?=false' \
+            'networkSecurityConfig(\([^)]*\))?=@' \
+            'dataExtractionRules(\([^)]*\))?=@' \
+            'androidx\.startup\.InitializationProvider'; do
+            if ! printf '%s\n' "$manifest" | grep -qE "$pattern"; then
+              echo "::error::Merged AndroidManifest.xml failed hardening check: $pattern"
+              exit 1
+            fi
+          done
+          if printf '%s\n' "$manifest" | grep -qE '^[[:space:]]+E: (receiver|service)' \
+            || printf '%s\n' "$manifest" | grep -q 'ProfileInstallReceiver'; then
+            echo "::error::Unexpected receiver or service in the merged Android manifest."
+            exit 1
+          fi
+          if [ "$(printf '%s\n' "$manifest" | grep -cE '^[[:space:]]+E: provider')" -ne 1 ] \
+            || [ "$(printf '%s\n' "$manifest" | grep -c 'exported(0x01010010)=true')" -ne 1 ]; then
+            echo "::error::Expected exactly one non-exported provider and one exported launcher activity."
+            exit 1
+          fi
+          echo "Merged manifest verified: only MainActivity is exported; AndroidX ProfileInstallReceiver removed."
+          listing="$(unzip -Z1 "$apk")"
+          echo "$listing" | grep -q '^assets/public/index.html$' || { echo "::error::APK is missing the bundled UI."; exit 1; }
+          echo "$listing" | grep -q '^lib/arm64-v8a/libllama-cpp-arm64.so$' || { echo "::error::APK is missing the on-device llama.cpp runtime."; exit 1; }
+          echo "$listing" | grep -q '^classes.dex$' || { echo "::error::APK is missing dex bytecode."; exit 1; }
+          if echo "$listing" | grep -Eq '^lib/(armeabi|x86|mips)'; then
+            echo "::error::APK contains non-arm64 native libraries."
+            exit 1
+          fi
+          ls -l "$apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pxm-android
+          path: release-artifacts/*.apk
+          if-no-files-found: error
+          retention-days: 14

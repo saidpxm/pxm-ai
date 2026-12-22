@@ -1,0 +1,28 @@
+PXM AI 1.0
+Copyright (c) 2026 Mohamed Said Nadji / PXM, Algeria.
+
+MODEL PROVENANCE
+----------------
+PXM 1.0 is a derivative build of Qwen3.5-2B. The upstream model weights,
+tokenizer, and architecture remain subject to the upstream licence and
+notice requirements. The benchmark figures published on this site are the
+upstream base model's published results, not independent evaluations of
+PXM 1.0. Comparison columns show the published scores of the real reference
+models Qwen3-1.7B and Qwen3-4B-2507. They are reproduced for reference and
+are clearly labelled as base-model results in the methodology.
+
+Upstream model card:
+https://huggingface.co/Qwen/Qwen3.5-2B
+
+BRAND AND ASSETS
+----------------
+The PXM name, violet-blade and diamond-ring PXM mark, and all original interface assets in this
+repository are original works created for PXM. No third-party proprietary
+assets, trademarks, screenshots, or icon sets are included. Structural
+interface patterns are inspired by contemporary keyboard-first productivity
+software and are implemented from scratch.
+
+SOFTWARE LICENCE
+----------------
+The source code in this repository is released under the MIT Licence.
+See LICENSE.

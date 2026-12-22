@@ -1,0 +1,218 @@
+name: Desktop builds
+
+# Reusable workflow called by CI and by the release pipeline so every shipped
+# installer is produced by the exact same steps.
+
+on:
+  workflow_call:
+    secrets:
+      APPLE_CERTIFICATE:
+        required: false
+      APPLE_CERTIFICATE_PASSWORD:
+        required: false
+      APPLE_SIGNING_IDENTITY:
+        required: false
+      APPLE_ID:
+        required: false
+      APPLE_PASSWORD:
+        required: false
+      APPLE_TEAM_ID:
+        required: false
+      WINDOWS_CERTIFICATE_PFX_BASE64:
+        required: false
+      WINDOWS_CERTIFICATE_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: windows
+            name: Windows x64 · NSIS installer
+            os: windows-latest
+            bundle: nsis
+            artifact: PXM-AI-1.0.0-x64-setup.exe
+          - id: linux-appimage
+            name: Linux x86_64 · AppImage
+            os: ubuntu-22.04
+            bundle: appimage
+            artifact: PXM-AI-1.0.0-x86_64.AppImage
+          - id: macos
+            name: macOS arm64 · DMG
+            os: macos-latest
+            bundle: dmg
+            artifact: PXM-AI-1.0.0-aarch64.dmg
+            target: aarch64-apple-darwin
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            librsvg2-dev \
+            libayatana-appindicator3-dev \
+            libssl-dev \
+            libxdo-dev \
+            patchelf \
+            libfuse2
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Add macOS arm64 target
+        if: matrix.id == 'macos'
+        run: rustup target add ${{ matrix.target }}
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop-mobile/src-tauri -> target
+          key: ${{ matrix.id }}
+
+      - name: Install JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Stage pinned llama.cpp runtime
+        run: pnpm runtime:fetch
+
+      - name: Ad-hoc sign bundled runtime (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          runtime_dir="apps/desktop-mobile/src-tauri/resources/llama"
+          find "$runtime_dir" -type f \( -name 'llama-server' -o -name '*.dylib' \) -print0 \
+            | xargs -0 -n 25 codesign --force --sign - --timestamp=none
+          codesign --verify --strict "$runtime_dir/llama-server"
+
+      - name: Build Tauri bundle
+        working-directory: apps/desktop-mobile
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          # Without a Developer ID certificate, Tauri signs the app ad-hoc so
+          # Apple silicon still accepts the bundle. With a certificate, CI
+          # notarizes when the Apple ID secrets are present as well.
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || '-' }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ "${{ matrix.bundle }}" = "dmg" ]; then
+            pnpm exec tauri build --ci --bundles "${{ matrix.bundle }}" --target "${{ matrix.target }}"
+          else
+            pnpm exec tauri build --ci --bundles "${{ matrix.bundle }}"
+          fi
+
+      - name: Collect Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bundleDir = "apps/desktop-mobile/src-tauri/target/release/bundle"
+          if (Test-Path "$bundleDir/deb") { throw "Unexpected .deb bundle: PXM AI ships an AppImage for Linux." }
+          if (Test-Path "$bundleDir/appimage") { throw "Unexpected AppImage directory in the Windows job." }
+          $installer = Get-ChildItem -Path "$bundleDir/nsis" -Filter "*.exe" | Select-Object -First 1
+          if (-not $installer) { throw "NSIS installer was not produced." }
+          New-Item -ItemType Directory -Force -Path "release-artifacts" | Out-Null
+          Copy-Item $installer.FullName "release-artifacts/${{ matrix.artifact }}"
+          Get-Item "release-artifacts/${{ matrix.artifact }}" | Select-Object Name, Length
+
+      - name: Sign Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_PFX_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_PFX_BASE64 }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $target = "release-artifacts/${{ matrix.artifact }}"
+          if (-not $env:WINDOWS_CERTIFICATE_PFX_BASE64) {
+            Write-Host "::warning::No WINDOWS_CERTIFICATE_PFX_BASE64 secret is configured; the installer was built without Authenticode signing."
+            exit 0
+          }
+          if (-not $env:WINDOWS_CERTIFICATE_PASSWORD) { throw "WINDOWS_CERTIFICATE_PASSWORD is required with the signing certificate." }
+          $pfx = Join-Path $env:RUNNER_TEMP "pxm-signing.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_PFX_BASE64))
+          try {
+            $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter "signtool.exe" -ErrorAction SilentlyContinue |
+              Where-Object { $_.FullName -match '\\x64\\' } |
+              Sort-Object FullName -Descending |
+              Select-Object -First 1
+            if (-not $signtool) { throw "signtool.exe was not found in the Windows SDK." }
+            & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:WINDOWS_CERTIFICATE_PASSWORD /tr "http://timestamp.digicert.com" /td SHA256 $target
+            if ($LASTEXITCODE -ne 0) { throw "signtool failed with exit code $LASTEXITCODE." }
+            $signature = Get-AuthenticodeSignature $target
+            if ($signature.Status -ne "Valid") { throw "Authenticode signature status is $($signature.Status)." }
+            Write-Host "Authenticode signature valid: $($signature.SignerCertificate.Subject)"
+          } finally {
+            Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Collect Linux AppImage
+        if: runner.os == 'Linux'
+        run: |
+          bundle_dir="apps/desktop-mobile/src-tauri/target/release/bundle"
+          if find "$bundle_dir" -name '*.deb' | grep -q .; then
+            echo "::error::Unexpected .deb package: PXM AI ships an AppImage for Linux."
+            exit 1
+          fi
+          mkdir -p release-artifacts
+          appimage="$(find "$bundle_dir/appimage" -maxdepth 1 -name '*.AppImage' | head -n 1)"
+          if [ -z "$appimage" ]; then
+            echo "::error::AppImage was not produced."
+            exit 1
+          fi
+          cp "$appimage" "release-artifacts/${{ matrix.artifact }}"
+          chmod +x "release-artifacts/${{ matrix.artifact }}"
+          "release-artifacts/${{ matrix.artifact }}" --appimage-extract > /dev/null
+          test -x squashfs-root/AppRun
+          rm -rf squashfs-root
+          ls -l "release-artifacts/${{ matrix.artifact }}"
+
+      - name: Collect macOS DMG
+        if: runner.os == 'macOS'
+        run: |
+          bundle_dir="apps/desktop-mobile/src-tauri/target/${{ matrix.target }}/release/bundle"
+          if find "$bundle_dir" -name '*.deb' | grep -q .; then
+            echo "::error::Unexpected .deb package."
+            exit 1
+          fi
+          mkdir -p release-artifacts
+          dmg="$(find "$bundle_dir/dmg" -maxdepth 1 -name '*.dmg' | head -n 1)"
+          if [ -z "$dmg" ]; then
+            echo "::error::DMG was not produced."
+            exit 1
+          fi
+          hdiutil verify "$dmg"
+          cp "$dmg" "release-artifacts/${{ matrix.artifact }}"
+          shasum -a 256 "release-artifacts/${{ matrix.artifact }}"
+          ls -l "release-artifacts/${{ matrix.artifact }}"
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: pxm-desktop-${{ matrix.id }}
+          path: release-artifacts/${{ matrix.artifact }}
+          if-no-files-found: error
+          retention-days: 14

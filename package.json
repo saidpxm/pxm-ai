@@ -1,0 +1,27 @@
+{
+  "name": "pxm-ai",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PXM AI 1.0 — official web platform and cross-platform client ecosystem.",
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=20.11.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @pxm/web dev",
+    "build": "pnpm --filter @pxm/web build",
+    "start": "pnpm --filter @pxm/web start",
+    "test": "pnpm -r --if-present test",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "audit": "pnpm audit --prod --audit-level high",
+    "format": "prettier --write \"**/*.{ts,tsx,css,md,json}\"",
+    "release:manifest": "pnpm audit --prod --audit-level high && tsx scripts/release-manifest.ts",
+    "release:manifest:verify": "tsx scripts/release-manifest.ts --verify",
+    "runtime:fetch": "node scripts/fetch-llama-runtime.mjs"
+  },
+  "devDependencies": {
+    "prettier": "^3.6.2",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  }
+}

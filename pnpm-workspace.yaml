@@ -1,0 +1,14 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+minimumReleaseAgeExclude:
+  - hono@4.13.28
+  - "@vitejs/plugin-react@6.4.0"
+allowBuilds:
+  esbuild: true
+overrides:
+  # Dev-only Capacitor CLI transitive dependency: pin to the patched ESM line
+  # for GHSA-rwwr-mcmf-whxp (uncontrolled recursion in binary plist parsing).
+  plist: 5.0.1
+patchedDependencies:
+  llama-cpp-capacitor@0.1.5: patches/llama-cpp-capacitor@0.1.5.patch

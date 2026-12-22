@@ -1,0 +1,151 @@
+/* ==========================================================================
+   PXM AI — design tokens
+   Flat surfaces only. No gradients, no blur, no glow.
+   ========================================================================== */
+
+:root,
+:root[data-theme="obsidian"] {
+  color-scheme: dark;
+
+  --bg: #09090b;
+  --bg-elevated: #0d0d10;
+  --card: #121215;
+  --card-hover: #17171b;
+  --card-active: #1b1b20;
+
+  --text: #fafafa;
+  --text-secondary: #a1a1aa;
+  --text-tertiary: #71717a;
+  --text-inverse: #09090b;
+
+  --border: #27272a;
+  --border-strong: #3f3f46;
+  --border-accent: #8b5cf6;
+
+  --accent: #8b5cf6;
+  --accent-hover: #7c3aed;
+  --accent-text: #ffffff;
+  --accent-soft: #1b1428;
+  --accent-soft-border: #3b2a58;
+
+  --success: #22c55e;
+  --success-soft: #0d1f14;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+
+  --code-bg: #0b0b0e;
+  --selection: #2e1f4a;
+
+  --bar-primary: #8b5cf6;
+  --bar-secondary: #52525b;
+  --bar-tertiary: #a1a1aa;
+
+  --focus-ring: #a78bfa;
+  --shadow-overlay: 0 16px 48px rgb(0 0 0 / 0.55);
+}
+
+:root[data-theme="paper"] {
+  color-scheme: light;
+
+  --bg: #fafafa;
+  --bg-elevated: #f4f4f5;
+  --card: #ffffff;
+  --card-hover: #f8f8f9;
+  --card-active: #f1f1f3;
+
+  --text: #18181b;
+  --text-secondary: #52525b;
+  --text-tertiary: #71717a;
+  --text-inverse: #ffffff;
+
+  --border: #e4e4e7;
+  --border-strong: #c4c4cc;
+  --border-accent: #6d28d9;
+
+  --accent: #6d28d9;
+  --accent-hover: #5b21b6;
+  --accent-text: #ffffff;
+  --accent-soft: #f3eefc;
+  --accent-soft-border: #ddd0f5;
+
+  --success: #15803d;
+  --success-soft: #eefaf2;
+  --warning: #b45309;
+  --danger: #b91c1c;
+
+  --code-bg: #f4f4f5;
+  --selection: #e9d5ff;
+
+  --bar-primary: #6d28d9;
+  --bar-secondary: #a1a1aa;
+  --bar-tertiary: #d4d4d8;
+
+  --focus-ring: #6d28d9;
+  --shadow-overlay: 0 16px 48px rgb(24 24 27 / 0.14);
+}
+
+:root[data-theme="terminal"] {
+  color-scheme: dark;
+
+  --bg: #000000;
+  --bg-elevated: #050505;
+  --card: #000000;
+  --card-hover: #0a0a0a;
+  --card-active: #101010;
+
+  --text: #ffffff;
+  --text-secondary: #b4b4b4;
+  --text-tertiary: #7a7a7a;
+  --text-inverse: #000000;
+
+  --border: #2e2e2e;
+  --border-strong: #ffffff;
+  --border-accent: #22c55e;
+
+  --accent: #ffffff;
+  --accent-hover: #d4d4d4;
+  --accent-text: #000000;
+  --accent-soft: #0a140d;
+  --accent-soft-border: #1d3a27;
+
+  --success: #22c55e;
+  --success-soft: #06130a;
+  --warning: #facc15;
+  --danger: #f87171;
+
+  --code-bg: #050505;
+  --selection: #1f3a28;
+
+  --bar-primary: #ffffff;
+  --bar-secondary: #5c5c5c;
+  --bar-tertiary: #2e2e2e;
+
+  --focus-ring: #22c55e;
+  --shadow-overlay: 0 16px 48px rgb(0 0 0 / 0.9);
+}
+
+:root {
+  --font-sans: var(--font-inter), "Inter", "Geist", -apple-system, BlinkMacSystemFont,
+    "Segoe UI", Helvetica, Arial, sans-serif;
+  --font-mono: var(--font-jetbrains), "JetBrains Mono", "SFMono-Regular", Consolas,
+    "Liberation Mono", monospace;
+
+  --max-width: 1180px;
+  --header-height: 64px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  --text-xs: 0.6875rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 2rem;
+  --text-3xl: 3rem;
+  --text-4xl: 4.25rem;
+
+  --leading-tight: 1.05;
+  --leading-snug: 1.3;
+  --leading-normal: 1.6;
+}

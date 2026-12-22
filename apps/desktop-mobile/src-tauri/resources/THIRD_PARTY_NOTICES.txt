@@ -1,0 +1,33 @@
+PXM AI 1.0 — third-party notices
+================================
+
+PXM AI 1.0 is an independent application by Mohamed Said Nadji (PXM Company, Algeria).
+The violet-blade and diamond-ring PXM mark, interface and copy are original to this project.
+
+Bundled and linked components
+-----------------------------
+
+Inter (variable font)
+  Copyright 2016 The Inter Project Authors. SIL Open Font License 1.1.
+
+JetBrains Mono (variable font)
+  Copyright 2020 The JetBrains Mono Project Authors. SIL Open Font License 1.1.
+
+llama.cpp / llama-server (when bundled next to the app resources)
+  Copyright 2023-2026 The ggml authors. MIT License.
+
+Tauri, Wry, Tao and Rust crates
+  Licensed under MIT or Apache-2.0. See the application's Cargo.lock for the exact set.
+
+React, React DOM and related packages
+  Copyright Meta Platforms, Inc. and affiliates. MIT License.
+
+Capacitor and llama-cpp-capacitor (Android build)
+  MIT License.
+
+Model weights
+-------------
+
+PXM 1.0 (saidpxm/pxm-1.0) is published at https://huggingface.co/saidpxm/pxm-1.0.
+Base-model reference scores are documented on the project site and are not independent
+PXM 1.0 evaluation runs.

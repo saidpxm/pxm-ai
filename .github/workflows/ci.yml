@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web-backend-packages:
+    name: Web, backend and shared packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck every package
+        run: pnpm -r --if-present typecheck
+
+      - name: Run unit tests
+        run: pnpm -r --if-present test
+
+      - name: Build web platform
+        run: pnpm build
+
+      - name: Build backend
+        run: pnpm --filter @pxm/backend build
+
+      - name: Build desktop/mobile shared UI
+        run: pnpm --filter @pxm/desktop-mobile build
+
+      - name: Audit shipped dependencies
+        run: pnpm audit --prod --audit-level high
+
+      - name: Verify Linux ships as an AppImage only
+        run: |
+          if grep -RInE '\.deb([^A-Za-z0-9_]|$)|linux-deb|deb bundle' \
+            --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=.github --exclude-dir=dist \
+            --exclude-dir=target --exclude-dir=coverage --exclude=pnpm-lock.yaml .; then
+            echo "::error::Found a stale Debian artifact reference. PXM AI ships Linux as an AppImage."
+            exit 1
+          fi
+
+  desktop:
+    name: Desktop installers
+    uses: ./.github/workflows/_desktop.yml
+
+  android:
+    name: Android APK
+    uses: ./.github/workflows/_android.yml
+    with:
+      require_signing: false

@@ -244,7 +244,8 @@ export default function DocsPage() {
             </p>
             <ul className="docs-list">
               <li>
-                <strong>Same-origin content only.</strong> The Next.js config sets a
+                <strong>Same-origin content only.</strong> Static response headers (in{" "}
+                <code className="inline-code">public/_headers</code>) set a
                 Content-Security-Policy with{" "}
                 <code className="inline-code">connect-src &apos;self&apos;</code>, plus
                 HSTS, frame denial, nosniff and a restrictive Permissions-Policy. The

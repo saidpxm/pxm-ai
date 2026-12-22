@@ -68,11 +68,11 @@ This checklist is a source-code and local-build review. It does not certify a de
 
 ### A-1. Content-Security-Policy — implemented, low residual
 
-`apps/web/next.config.ts` sends this policy on every route:
+`apps/web/public/_headers` sends this policy on every route (Next.js ignores `headers()` when `output: "export"` is enabled):
 
 ```
 default-src 'self';
-script-src 'self' 'unsafe-inline' ['unsafe-eval' in development only];
+script-src 'self' 'unsafe-inline';
 style-src 'self' 'unsafe-inline';
 img-src 'self' data: blob:;
 font-src 'self' data:;
@@ -82,12 +82,12 @@ object-src 'none';
 frame-ancestors 'none';
 base-uri 'self';
 form-action 'self';
-upgrade-insecure-requests [production only];
+upgrade-insecure-requests
 ```
 
 Mitigates third-party script injection, exfiltration to arbitrary origins, object/embed injection, base-tag hijacking, form hijacking and clickjacking.
 
-Residual: Next.js hydration and the pre-paint theme script require inline execution, so `'unsafe-inline'` remains in `script-src`. A nonce-based CSP can be added at the hosting layer later. `'unsafe-eval'` is enabled only outside production, and `upgrade-insecure-requests` is omitted in development.
+Residual: Next.js hydration and the pre-paint theme script require inline execution, so `'unsafe-inline'` remains in `script-src`. A nonce-based CSP can be added at the hosting layer later.
 
 ### A-2. Security headers — implemented
 
@@ -137,7 +137,7 @@ Internal links are static routes or hash fragments. External links are fixed HTT
 
 ### A-9. Release integrity — implemented
 
-- The Android APK is a static file under `apps/web/public/downloads/PXM-AI-1.0.0-arm64.apk` with its SHA-256 and byte size recorded in `HOSTED_DOWNLOADS` and published beside it in `SHA256SUMS.txt`.
+- The Android APK is hosted on GitHub Releases (`v1.0.0`) and redirected from `/downloads/PXM-AI-1.0.0-arm64.apk` via `apps/web/public/_redirects` (Cloudflare Pages caps individual static assets at 25 MiB). Its SHA-256 and byte size are recorded in `HOSTED_DOWNLOADS` and published at `/downloads/SHA256SUMS.txt`.
 - The install hub offers only Ollama and the hosted Android APK; no pending or missing artifact is linked.
 - No external download base URL is exposed to the web bundle.
 

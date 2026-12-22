@@ -12,14 +12,15 @@ export type HostedDownload = {
 };
 
 /**
- * Artifacts present under apps/web/public/downloads.
+ * Release metadata for downloads offered by the install hub.
  *
- * Android is the locally built, self-signed release APK and the only app
- * download offered by the install hub, alongside the Ollama path.
+ * The Android APK is hosted on GitHub Releases (v1.0.0) and redirected from
+ * /downloads/PXM-AI-1.0.0-arm64.apk via public/_redirects, because Cloudflare
+ * Pages enforces a 25 MiB per-asset limit.
  */
 export const HOSTED_DOWNLOADS = {
   android: {
-    sha256: "ca61a5d40e0c50ccc13f274ff61bb8c784f52c1607a40bcea49a0f9ea1f5cbf2",
+    sha256: "4574f760d3b1eaf47184bfa3e42d05dac9701002b937887e0e8ccc92e5e7da3b",
     sizeBytes: 60258404,
   },
 } as const;

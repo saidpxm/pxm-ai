@@ -32,20 +32,10 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  output: "export",
+  trailingSlash: true,
   poweredByHeader: false,
   reactStrictMode: true,
-  async headers() {
-    return [
-      {
-        source: "/(.*)",
-        headers: securityHeaders,
-      },
-      {
-        source: "/downloads/:path*",
-        headers: [{ key: "Cache-Control", value: "public, max-age=3600, must-revalidate" }],
-      },
-    ];
-  },
 };
 
 export default nextConfig;

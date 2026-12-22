@@ -125,9 +125,19 @@ async function main() {
     // bsdtar on Windows runners extracts zip; GNU tar handles tar.gz on Linux/macOS.
     execFileSync("tar", ["-xf", archivePath, "-C", extractDir], { stdio: "inherit" });
 
+    const serverName = platform === "win32" ? "llama-server.exe" : "llama-server";
     const roots = readdirSync(extractDir).filter((name) => statSync(join(extractDir, name)).isDirectory());
-    const sourceDir = join(extractDir, roots.find((name) => name.startsWith("llama-")) ?? "");
-    if (roots.length === 0 || !existsSync(sourceDir)) fail("extracted archive has no llama.cpp directory");
+    const llamaRoot = roots.find((name) => name.startsWith("llama-"));
+    // Windows release zips extract files directly at the archive root, while
+    // Linux and macOS tarballs wrap them in a llama-<tag>/ directory.
+    const sourceDir = llamaRoot
+      ? join(extractDir, llamaRoot)
+      : existsSync(join(extractDir, serverName))
+        ? extractDir
+        : "";
+    if (!sourceDir || !existsSync(join(sourceDir, serverName))) {
+      fail(`extracted archive has no ${serverName}`);
+    }
 
     rmSync(outDir, { recursive: true, force: true });
     ensureDirectory(outDir);
@@ -164,7 +174,6 @@ async function main() {
     const license = join(sourceDir, "LICENSE");
     if (existsSync(license)) copyFileSync(license, join(outDir, "LICENSE.llama.cpp"));
 
-    const serverName = platform === "win32" ? "llama-server.exe" : "llama-server";
     const serverPath = join(outDir, serverName);
     if (!existsSync(serverPath) || statSync(serverPath).size === 0) fail("llama-server binary was not staged");
     console.log(`fetch-llama-runtime: staged ${copied + 1} files for ${platform}-${asset.arch} in ${outDir}`);

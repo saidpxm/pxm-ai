@@ -25,8 +25,16 @@ export const MODEL = {
 export const MODEL_SYSTEM_PROMPT =
   "You are PXM AI version 1.0, an independent AI assistant developed by Mohamed Said Nadji at PXM Company in Algeria. You understand and communicate in over 200 languages and dialects, with specialized fluency in Arabic, French, and English. Respond naturally, politely, and professionally.";
 
+/** SHA-256 and byte size of the published PXM 1.0 Q4_K_M GGUF layer. */
+export const MODEL_GGUF_SHA256 =
+  "341066f246d881afbc423fbb167d05a3fbee614b15b275a8860313562e345752";
+export const MODEL_GGUF_SIZE_BYTES = 1_322_976_192;
+
+/** Official content-addressed GGUF layer on the Ollama registry. */
+export const MODEL_BLOB_URL = `https://registry.ollama.ai/v2/${MODEL.id}/blobs/sha256:${MODEL_GGUF_SHA256}`;
+
 export const GGUF = {
-  url: `https://huggingface.co/${MODEL.hfModel}/resolve/main/${MODEL.ggufFile}`,
+  url: MODEL_BLOB_URL,
   modelfileUrl: `https://huggingface.co/${MODEL.hfModel}/resolve/main/Modelfile`,
   modelfile: `FROM ./${MODEL.ggufFile}
 
@@ -128,11 +136,22 @@ export const ALLOWED_DOWNLOAD_ORIGINS = [
   "https://github.com",
   "https://objects.githubusercontent.com",
   "https://release-assets.githubusercontent.com",
+  "https://registry.ollama.ai",
   "https://huggingface.co",
   "https://cdn-lfs.huggingface.co",
   "https://cdn-lfs-us-1.hf.co",
   "https://cas-bridge.xethub.hf.co",
 ] as const;
+
+const OFFICIAL_MODEL_SOURCES = [
+  `https://registry.ollama.ai/v2/${MODEL.id}/blobs/sha256:`,
+  `https://huggingface.co/${MODEL.hfModel}/resolve/`,
+] as const;
+
+/** True for the official Ollama blob prefix or the official Hugging Face repository. */
+export function isOfficialModelSource(value: string): boolean {
+  return OFFICIAL_MODEL_SOURCES.some((prefix) => value.startsWith(prefix));
+}
 
 const SafeFileName = z
   .string()
@@ -162,8 +181,8 @@ export const ModelReleaseSchema = z
       .url()
       .max(512)
       .refine(
-        (value) => value.startsWith(`https://huggingface.co/${MODEL.hfModel}/resolve/`),
-        "model source must be the official Hugging Face repository",
+        isOfficialModelSource,
+        "model source must be the official Ollama blob or Hugging Face repository",
       ),
   })
   .strict();

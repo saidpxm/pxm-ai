@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "version": "1.0.0",
+  "tag": "v1.0.0",
+  "publishedAt": "2026-12-23T00:00:00Z",
+  "model": {
+    "id": "saidpxm/pxm-1.0",
+    "file": "PXM-1.0.Q4_K_M.gguf",
+    "sha256": "341066f246d881afbc423fbb167d05a3fbee614b15b275a8860313562e345752",
+    "sizeBytes": 1322976192,
+    "sourceUrl": "https://registry.ollama.ai/v2/saidpxm/pxm-1.0/blobs/sha256:341066f246d881afbc423fbb167d05a3fbee614b15b275a8860313562e345752"
+  },
+  "artifacts": [
+    {
+      "id": "android",
+      "file": "PXM-AI-1.0.0-arm64.apk",
+      "sha256": "200f1c58850b93ee07aceaf4976d00eef2e402409f43c41cfbeeabd8e0081896",
+      "sizeBytes": 61573296
+    }
+  ]
+}

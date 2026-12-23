@@ -48,7 +48,9 @@ describe("health, model and release metadata", () => {
     const data = body.data as Record<string, unknown>;
     expect(data.id).toBe(MODEL.id);
     expect(data.file).toBe("PXM-1.0.Q4_K_M.gguf");
-    expect(String(data.sourceUrl)).toBe("https://huggingface.co/saidpxm/pxm-1.0/resolve/main/PXM-1.0.Q4_K_M.gguf");
+    expect(String(data.sourceUrl)).toBe(
+      "https://registry.ollama.ai/v2/saidpxm/pxm-1.0/blobs/sha256:341066f246d881afbc423fbb167d05a3fbee614b15b275a8860313562e345752",
+    );
   });
 
   it("lists Windows, Linux AppImage, macOS dmg and Android APK downloads", async () => {

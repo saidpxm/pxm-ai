@@ -9,7 +9,7 @@
  *
  * Model checksum resolution order:
  *   1. PXM_MODEL_SHA256 + PXM_MODEL_SIZE_BYTES (or --model-sha256 / --model-size)
- *   2. Hugging Face API metadata for saidpxm/pxm-1.0 (LFS sha256 + size)
+ *   2. Ollama registry manifest for saidpxm/pxm-1.0 (GGUF layer digest + size)
  * No placeholder values are ever written.
  */
 import { createHash } from "node:crypto";
@@ -59,33 +59,35 @@ async function sha256File(path: string): Promise<{ sha256: string; sizeBytes: nu
   return { sha256: hash.digest("hex"), sizeBytes };
 }
 
-interface HfTreeEntry {
-  path?: string;
-  size?: number;
-  lfs?: { sha256?: string; size?: number };
+interface OllamaManifest {
+  layers?: Array<{ mediaType?: string; digest?: string; size?: number }>;
 }
 
-async function resolveModelFromHuggingFace(): Promise<{ sha256: string; sizeBytes: number; sourceUrl: string }> {
-  const sourceUrl = GGUF.url;
+async function resolveModelFromOllamaRegistry(): Promise<{ sha256: string; sizeBytes: number; sourceUrl: string }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20_000);
   try {
-    const response = await fetch(`https://huggingface.co/api/models/${MODEL.hfModel}/tree/main`, {
-      headers: { Accept: "application/json", "User-Agent": "PXM-AI-release-tooling/1.0" },
+    const response = await fetch(`https://registry.ollama.ai/v2/${MODEL.id}/manifests/latest`, {
+      headers: {
+        Accept: "application/vnd.docker.distribution.manifest.v2+json",
+        "User-Agent": "PXM-AI-release-tooling/1.0",
+      },
       redirect: "error",
       signal: controller.signal,
     });
-    if (!response.ok) fail(`Hugging Face API returned HTTP ${response.status}`);
-    const entries = (await response.json()) as unknown;
-    if (!Array.isArray(entries)) fail("Hugging Face API returned an unexpected tree payload");
-    const match = (entries as HfTreeEntry[]).find((entry) => entry.path === MODEL.ggufFile);
-    if (!match) fail(`Hugging Face tree does not contain ${MODEL.ggufFile}`);
-    const sha256 = match.lfs?.sha256 ?? "";
-    const sizeBytes = match.lfs?.size ?? match.size ?? 0;
-    if (!SHA256_HEX.test(sha256)) fail("Hugging Face metadata did not include an LFS sha256");
+    if (!response.ok) fail(`Ollama registry returned HTTP ${response.status}`);
+    const manifest = (await response.json()) as OllamaManifest;
+    if (!Array.isArray(manifest.layers)) fail("Ollama registry returned an unexpected manifest payload");
+    const layer = manifest.layers.find((entry) => entry.mediaType === "application/vnd.ollama.image.model");
+    if (!layer) fail("Ollama manifest does not contain a model layer");
+    const digest = layer.digest ?? "";
+    if (!/^sha256:[a-f0-9]{64}$/.test(digest)) fail("Ollama manifest did not include a valid model digest");
+    const sha256 = digest.slice("sha256:".length);
+    const sizeBytes = layer.size ?? 0;
     if (!Number.isInteger(sizeBytes) || sizeBytes <= 0 || sizeBytes > GGUF.maxBytes) {
-      fail("Hugging Face metadata included an invalid model size");
+      fail("Ollama manifest included an invalid model size");
     }
+    const sourceUrl = `https://registry.ollama.ai/v2/${MODEL.id}/blobs/${digest}`;
     return { sha256, sizeBytes, sourceUrl };
   } finally {
     clearTimeout(timer);
@@ -105,7 +107,7 @@ async function resolveModel(): Promise<{ sha256: string; sizeBytes: number; sour
     }
     return { sha256, sizeBytes, sourceUrl };
   }
-  return resolveModelFromHuggingFace();
+  return resolveModelFromOllamaRegistry();
 }
 
 function artifactPath(distDir: string, id: DownloadId): string {

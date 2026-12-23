@@ -35,7 +35,10 @@ use tokio::{
 
 const MODEL_ID: &str = "saidpxm/pxm-1.0";
 const MODEL_FILE: &str = "PXM-1.0.Q4_K_M.gguf";
-const MODEL_SOURCE_PREFIX: &str = "https://huggingface.co/saidpxm/pxm-1.0/resolve/";
+const MODEL_SOURCE_PREFIXES: &[&str] = &[
+    "https://registry.ollama.ai/v2/saidpxm/pxm-1.0/blobs/sha256:",
+    "https://huggingface.co/saidpxm/pxm-1.0/resolve/",
+];
 const DEFAULT_RELEASES_BASE_URL: &str = "https://github.com/saidpxm/pxm-ai/releases/latest/download";
 const RELEASE_MANIFEST_FILE: &str = "release-manifest.json";
 
@@ -60,6 +63,7 @@ const ALLOWED_HOSTS: &[&str] = &[
     "github.com",
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
+    "registry.ollama.ai",
     "huggingface.co",
     "cdn-lfs.huggingface.co",
     "cdn-lfs-us-1.hf.co",
@@ -172,7 +176,7 @@ fn is_sha256_hex(value: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn validate_source_url(raw: &str, allowlist: &[&str], prefix: Option<&str>) -> Result<Url, String> {
+fn validate_source_url(raw: &str, allowlist: &[&str], prefixes: Option<&[&str]>) -> Result<Url, String> {
     let url = Url::parse(raw).map_err(|_| "DOWNLOAD_FAILED: invalid URL".to_string())?;
     if url.scheme() != "https" {
         return Err("DOWNLOAD_FAILED: HTTPS is required".to_string());
@@ -186,8 +190,8 @@ fn validate_source_url(raw: &str, allowlist: &[&str], prefix: Option<&str>) -> R
     if !host_allowed(url.host_str(), allowlist) {
         return Err("DOWNLOAD_FAILED: host is not allowed".to_string());
     }
-    if let Some(prefix) = prefix {
-        if !raw.starts_with(prefix) {
+    if let Some(prefixes) = prefixes {
+        if !prefixes.iter().any(|prefix| raw.starts_with(prefix)) {
             return Err("DOWNLOAD_FAILED: source is not the official repository".to_string());
         }
     }
@@ -369,7 +373,7 @@ async fn download_model(
     if size_bytes == 0 || size_bytes > MAX_MODEL_BYTES {
         return Err("SIZE_MISMATCH: declared size outside accepted bounds".to_string());
     }
-    let url = validate_source_url(&source_url, ALLOWED_HOSTS, Some(MODEL_SOURCE_PREFIX))?;
+    let url = validate_source_url(&source_url, ALLOWED_HOSTS, Some(MODEL_SOURCE_PREFIXES))?;
     let client = build_client(None)?;
 
     // Hold the lock for the whole operation so delete/verify cannot race a

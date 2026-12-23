@@ -38,7 +38,10 @@ public class PxmNativePlugin extends Plugin {
     private static final String MODEL_FILE = "PXM-1.0.Q4_K_M.gguf";
     private static final String MODEL_DIGEST_FILE = MODEL_FILE + ".sha256";
     private static final String MODEL_DIR = "models";
-    private static final String MODEL_SOURCE_PREFIX = "https://huggingface.co/saidpxm/pxm-1.0/resolve/";
+    private static final String[] MODEL_SOURCE_PREFIXES = {
+        "https://registry.ollama.ai/v2/saidpxm/pxm-1.0/blobs/sha256:",
+        "https://huggingface.co/saidpxm/pxm-1.0/resolve/"
+    };
     private static final long MAX_MODEL_BYTES = 2L * 1024 * 1024 * 1024;
     private static final int CONNECT_TIMEOUT_MS = 15000;
     private static final int READ_TIMEOUT_MS = 60000;
@@ -48,6 +51,7 @@ public class PxmNativePlugin extends Plugin {
             "github.com",
             "objects.githubusercontent.com",
             "release-assets.githubusercontent.com",
+            "registry.ollama.ai",
             "huggingface.co",
             "cdn-lfs.huggingface.co",
             "cdn-lfs-us-1.hf.co",
@@ -195,7 +199,7 @@ public class PxmNativePlugin extends Plugin {
         Long sizeBox = call.getLong("sizeBytes");
         long expectedSize = sizeBox == null ? 0L : sizeBox;
 
-        if (rawUrl == null || !rawUrl.startsWith(MODEL_SOURCE_PREFIX) || !isAllowedUrl(rawUrl)) {
+        if (rawUrl == null || !isOfficialModelSource(rawUrl) || !isAllowedUrl(rawUrl)) {
             call.reject("DOWNLOAD_FAILED: source URL is not allowed");
             return;
         }
@@ -542,6 +546,18 @@ public class PxmNativePlugin extends Plugin {
         } catch (Exception error) {
             return false;
         }
+    }
+
+    private static boolean isOfficialModelSource(String raw) {
+        if (raw == null) {
+            return false;
+        }
+        for (String prefix : MODEL_SOURCE_PREFIXES) {
+            if (raw.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isSha256Hex(String value) {

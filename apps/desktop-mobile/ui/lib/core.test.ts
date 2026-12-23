@@ -17,7 +17,7 @@ const MANIFEST = {
     file: MODEL.ggufFile,
     sha256: SHA,
     sizeBytes: 1_300_000_000,
-    sourceUrl: `https://huggingface.co/${MODEL.hfModel}/resolve/main/${MODEL.ggufFile}`,
+    sourceUrl: `https://registry.ollama.ai/v2/${MODEL.id}/blobs/sha256:${"c".repeat(64)}`,
   },
   artifacts: [
     {

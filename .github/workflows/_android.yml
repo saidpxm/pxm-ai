@@ -177,11 +177,37 @@ jobs:
           listing="$(unzip -Z1 "$apk")"
           echo "$listing" | grep -q '^assets/public/index.html$' || { echo "::error::APK is missing the bundled UI."; exit 1; }
           echo "$listing" | grep -q '^lib/arm64-v8a/libllama-cpp-arm64.so$' || { echo "::error::APK is missing the on-device llama.cpp runtime."; exit 1; }
+          echo "$listing" | grep -q '^lib/arm64-v8a/libc++_shared.so$' || { echo "::error::APK is missing libc++_shared.so required by the llama.cpp runtime."; exit 1; }
           echo "$listing" | grep -q '^classes.dex$' || { echo "::error::APK is missing dex bytecode."; exit 1; }
           if echo "$listing" | grep -Eq '^lib/(armeabi|x86|mips)'; then
             echo "::error::APK contains non-arm64 native libraries."
             exit 1
           fi
+          echo "=== Verify native dependency closure and 16 KB page alignment ==="
+          zipalign="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name zipalign -type f | sort | tail -n 1)"
+          if [ -z "$zipalign" ]; then
+            echo "::error::zipalign was not found in the Android build tools."
+            exit 1
+          fi
+          "$zipalign" -c -P 16 4 "$apk"
+          if ! command -v readelf >/dev/null 2>&1; then
+            echo "::error::readelf is required to verify native library dependencies."
+            exit 1
+          fi
+          for native_lib in $(echo "$listing" | grep -E '^lib/arm64-v8a/.*\.so$'); do
+            native_path="$RUNNER_TEMP/$(basename "$native_lib")"
+            unzip -p "$apk" "$native_lib" > "$native_path"
+            while read -r soname; do
+              case "$soname" in
+                libc.so|libm.so|libdl.so|liblog.so|libandroid.so) continue ;;
+              esac
+              if ! echo "$listing" | grep -qx "lib/arm64-v8a/$soname"; then
+                echo "::error::APK is missing native dependency $soname required by $native_lib"
+                exit 1
+              fi
+            done < <(readelf -d "$native_path" | sed -n 's/.*(NEEDED).*Shared library: \[\(.*\)\]/\1/p')
+          done
+          echo "Native libraries and dependencies verified: all DT_NEEDED libraries are packaged."
           ls -l "$apk"
 
       - name: Upload APK

@@ -108,6 +108,7 @@ Linux binaries link against common system libraries (`libstdc++`, `libgomp`, Ope
 - `scripts/harden-android.mjs` runs after every `cap sync android` and fails the build if the manifest loses a hardening flag, declares a provider, or if `config.xml` is not restricted.
 - `minSdkVersion = 29` (Android 10), `compileSdkVersion = 37`, `targetSdkVersion = 37`, Java 21, AGP 9.4.1, Gradle 9.8.2, `arm64-v8a` only. Release builds enable R8 minification and resource shrinking.
 - `patches/llama-cpp-capacitor@0.1.5.patch` (root `patches/`, applied by pnpm) removes the plugin's incompatible pinned AGP/CMake build and lets Capacitor 9's AGP package the prebuilt arm64 JNI library in `jniLibs`.
+- `android/app/src/main/jniLibs/arm64-v8a/libc++_shared.so` is the stripped Android NDK C++ runtime required by `libllama-cpp-arm64.so` (`DT_NEEDED: libc++_shared.so`). Capacitor instantiates `LlamaCppPlugin` during startup, so the library must be packaged or the app throws `UnsatisfiedLinkError` before the UI renders. `harden-android.mjs` fails the build if it is missing and CI verifies every non-system `DT_NEEDED` dependency is present in the APK. See `jniLibs/README.md` for provenance and license.
 
 ## Commands
 

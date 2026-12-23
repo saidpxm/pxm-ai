@@ -20,8 +20,8 @@ export type HostedDownload = {
  */
 export const HOSTED_DOWNLOADS = {
   android: {
-    sha256: "4574f760d3b1eaf47184bfa3e42d05dac9701002b937887e0e8ccc92e5e7da3b",
-    sizeBytes: 60258404,
+    sha256: "200f1c58850b93ee07aceaf4976d00eef2e402409f43c41cfbeeabd8e0081896",
+    sizeBytes: 61573296,
   },
 } as const;
 

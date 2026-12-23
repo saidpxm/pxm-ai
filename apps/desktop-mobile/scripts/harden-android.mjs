@@ -37,4 +37,15 @@ if (fileProvider) {
   process.exit(1);
 }
 
-console.log("Android hardening verified: config.xml restricted, no FileProvider, manifest flags present.");
+// llama-cpp-capacitor's prebuilt arm64 library links against the shared C++
+// runtime. Without it, Capacitor loads the plugin at startup and the app
+// crashes in LlamaCpp's static initializer before any UI can render.
+const jniLibDir = resolve(root, "android/app/src/main/jniLibs/arm64-v8a");
+for (const library of ["libc++_shared.so"]) {
+  if (!existsSync(resolve(jniLibDir, library))) {
+    console.error(`Android native runtime is missing jniLibs/arm64-v8a/${library}.`);
+    process.exit(1);
+  }
+}
+
+console.log("Android hardening verified: config.xml restricted, no FileProvider, manifest flags and native runtime present.");

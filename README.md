@@ -14,8 +14,9 @@ ollama run saidpxm/pxm-1.0
 | Shared model, download and manifest metadata | Built, Zod-validated, consumed by every app | `packages/model-meta` |
 | Official landing, docs and install hub | Built, production build passes; Ollama and Android downloads only; no browser playground | `apps/web` |
 | Site-hosted Android APK | Built, signed for sideloading, SHA-256 published | `apps/web/public/downloads` |
-| Android client (`.apk`) | Built — shared UI, hardened Capacitor project, `PxmNative` model manager | `apps/desktop-mobile` |
-| Relay API and security hardening | Built — Hono + Zod, 80 tests, production audit clean | `packages/backend` |
+| Android client (`.apk`) | Built, signed for sideloading, SHA-256 published | `apps/web/public/downloads`, GitHub Release `v1.0.0` |
+| Harness workspace (prompt, skills, subagent, fork) | Built into the shared client UI; 28 client tests and mocked browser E2E pass | `apps/desktop-mobile/ui` |
+| Relay API and security hardening | Built — Hono + Zod, 84 tests, production audit clean | `packages/backend` |
 | Architecture, benchmarks, design, security audit, release notes | Written | `docs/` |
 
 ## Install options
@@ -27,7 +28,18 @@ The site offers two ways to run PXM 1.0: Ollama and the Android APK.
 | Ollama | `ollama run saidpxm/pxm-1.0` | CLI and local runtime; pulls the `~1.3 GB` Q4_K_M build on first run |
 | Android 10+ (arm64-v8a) | `PXM-AI-1.0.0-arm64.apk` | Signed Android package for sideloading; on-device llama.cpp runtime |
 
-The website serves the locally built, self-signed Android APK from `apps/web/public/downloads/PXM-AI-1.0.0-arm64.apk` with `SHA256SUMS.txt`. The hosted APK's SHA-256 and size are recorded in `apps/web/src/lib/model.ts` (`HOSTED_DOWNLOADS`).
+The website serves the Android APK through `/downloads/PXM-AI-1.0.0-arm64.apk`, a 302 redirect to the GitHub Release `v1.0.0` asset (Cloudflare Pages caps static assets at 25 MiB). `apps/web/public/downloads/release-manifest.json` and `SHA256SUMS.txt` publish the current checksums; the same manifest and checksums are attached to the GitHub Release. The hosted APK's SHA-256 and size are recorded in `apps/web/src/lib/model.ts` (`HOSTED_DOWNLOADS`).
+
+## Client workspace
+
+The shared desktop/Android UI includes:
+
+- **System prompt editor** in the Chat header (`Prompt & params`) and in Settings. The draft is validated (non-empty, 4,000-character limit), persisted locally, and can be restored to the PXM 1.0 default.
+- **Skills:** four editable built-ins (`/reviewer`, `/translator`, `/tutor`, `/planner`) plus custom skills managed in the Skills view. Type `/` in the composer to filter and insert skills, or combine leading commands such as `/reviewer /tutor review this`. Only invoked skills are appended to that request's system prompt.
+- **Subagent:** the Chat header's Subagent action runs a separate bounded model call with its own instructions, up to 8 recent turns / 6,000 characters of context, and stores the result as a labelled `SUBAGENT` message with the delegated task. It is a single isolated call through the same local or remote runtime, not an autonomous tool-using agent.
+- **Fork:** every message has a Fork action that clones the conversation up to and including that message into a new chat, leaving the original untouched.
+
+Skills persist under `pxm-client-skills-v1`; conversations store optional subagent metadata alongside existing messages and remain compatible with existing `pxm-client-conversations-v1` data.
 
 ## Quick start
 
@@ -72,7 +84,7 @@ pnpm release:manifest --dist path/to/artifacts         # writes release-manifest
 pnpm release:manifest:verify --dist path/to/artifacts  # re-hashes and validates both files
 ```
 
-The release tag must match `v1.0.0` in `@pxm/model-meta`. The script resolves the model SHA-256 and byte size from `PXM_MODEL_SHA256`/`PXM_MODEL_SIZE_BYTES` or from the Hugging Face tree API.
+The release tag must match `v1.0.0` in `@pxm/model-meta`. The script resolves the model SHA-256 and byte size from `PXM_MODEL_SHA256`/`PXM_MODEL_SIZE_BYTES` or from the Ollama registry manifest for `saidpxm/pxm-1.0` (the model blob is served from `registry.ollama.ai`, with the Hugging Face repository kept as a legacy allowlist prefix).
 
 ## Repository layout
 
@@ -106,7 +118,7 @@ pxm-ai/
 | Variable | Where | Default | Purpose |
 | --- | --- | --- | --- |
 | `PXM_RELEASES_BASE_URL` | Desktop build | `https://github.com/saidpxm/pxm-ai/releases/latest/download` | Compile-time release base URL embedded in the Tauri shell |
-| `PXM_MODEL_SHA256`, `PXM_MODEL_SIZE_BYTES` | Release workflow | resolved from Hugging Face | Optional overrides for the model checksum and size in the manifest |
+| `PXM_MODEL_SHA256`, `PXM_MODEL_SIZE_BYTES` | Release workflow | resolved from the Ollama registry manifest | Optional overrides for the model checksum and size in the manifest |
 | Backend variables | `packages/backend` | see `.env.example` | CORS allowlist, rate limits, HTTPS enforcement, optional remote chat |
 
 The web app has no required build-time environment variables. GitHub Actions signing secrets are listed in [`apps/desktop-mobile/README.md`](apps/desktop-mobile/README.md) and [`docs/architecture.md`](docs/architecture.md).

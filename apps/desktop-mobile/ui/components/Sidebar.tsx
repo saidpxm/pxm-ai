@@ -1,7 +1,7 @@
 import type { RuntimeStatus } from "../lib/runtime";
 import type { Conversation } from "../lib/storage";
 import type { View } from "../lib/view";
-import { IconChat, IconModel, IconPanel, IconPlus, IconSettings, IconTrash } from "./Icons";
+import { IconChat, IconModel, IconPanel, IconPlus, IconSettings, IconSparkles, IconTrash } from "./Icons";
 import { Logo } from "./Logo";
 
 interface SidebarProps {
@@ -22,6 +22,7 @@ interface SidebarProps {
 
 const NAV: Array<{ id: View; label: string; Icon: typeof IconChat }> = [
   { id: "chat", label: "Chat", Icon: IconChat },
+  { id: "skills", label: "Skills", Icon: IconSparkles },
   { id: "model", label: "Model", Icon: IconModel },
   { id: "settings", label: "Settings", Icon: IconSettings },
 ];

@@ -118,3 +118,32 @@ export const IconMenu = (p: IconProps) => (
     <path d="M4 7h16M4 12h16M4 17h16" />
   </Svg>
 );
+
+export const IconSparkles = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M11 3l1.8 4.7L17.5 9.5l-4.7 1.8L11 16l-1.8-4.7L4.5 9.5l4.7-1.8z" />
+    <path d="M18 14l.9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9z" />
+  </Svg>
+);
+
+export const IconFork = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="7" cy="5" r="2" />
+    <circle cx="7" cy="19" r="2" />
+    <circle cx="17" cy="8" r="2" />
+    <path d="M7 7v10M7 12c0-2.5 2-4 5-4h3" />
+  </Svg>
+);
+
+export const IconAgent = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="4" y="7" width="16" height="12" />
+    <path d="M12 3v4M8 12h.01M16 12h.01M9 16h6" />
+  </Svg>
+);
+
+export const IconChevron = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9 5l7 7-7 7" />
+  </Svg>
+);

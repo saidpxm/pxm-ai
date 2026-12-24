@@ -1,4 +1,5 @@
-import { LIMITS, SAMPLING_DEFAULTS } from "@pxm/model-meta";
+import { useEffect, useState } from "react";
+import { LIMITS, MODEL_SYSTEM_PROMPT, SAMPLING_DEFAULTS } from "@pxm/model-meta";
 import type { Settings } from "../lib/storage";
 import { IconClose, IconRefresh } from "./Icons";
 
@@ -10,7 +11,29 @@ interface ControlsDrawerProps {
 }
 
 export function ControlsDrawer({ open, settings, onUpdate, onClose }: ControlsDrawerProps) {
+  const [draft, setDraft] = useState(settings.systemPrompt);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setDraft(settings.systemPrompt);
+      setSaved(false);
+    }
+    // Only resync when the drawer opens; saving the draft must keep its confirmation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
   if (!open) return null;
+
+  const trimmed = draft.trim();
+  const dirty = trimmed !== settings.systemPrompt;
+  const valid = trimmed.length > 0 && draft.length <= LIMITS.systemPromptChars;
+
+  function savePrompt() {
+    if (!valid) return;
+    onUpdate({ systemPrompt: trimmed });
+    setSaved(true);
+  }
 
   return (
     <div className="drawer-layer" role="presentation">
@@ -20,18 +43,74 @@ export function ControlsDrawer({ open, settings, onUpdate, onClose }: ControlsDr
         className="drawer"
         role="dialog"
         aria-modal="true"
-        aria-label="Chat parameters"
+        aria-label="System prompt and chat parameters"
       >
         <header className="drawer-head">
           <div>
-            <span className="kicker mono">Chat parameters</span>
-            <h2>Generation controls</h2>
+            <span className="kicker mono">System prompt &amp; parameters</span>
+            <h2>Prompt and generation controls</h2>
           </div>
-          <button type="button" className="icon-btn" aria-label="Close parameters" onClick={onClose}>
+          <button type="button" className="icon-btn" aria-label="Close prompt and parameters" onClick={onClose}>
             <IconClose size={16} />
           </button>
         </header>
         <div className="drawer-body">
+          <div className="drawer-note prompt-editor">
+            <div className="drawer-note-head">
+              <label className="kicker mono" htmlFor="drawer-system-prompt">
+                System prompt
+              </label>
+              <span className="mono drawer-note-meta">
+                {draft.length.toLocaleString()}/{LIMITS.systemPromptChars.toLocaleString()}
+              </span>
+            </div>
+            <textarea
+              id="drawer-system-prompt"
+              className="text-input mono prompt-area"
+              rows={7}
+              maxLength={LIMITS.systemPromptChars}
+              value={draft}
+              spellCheck={false}
+              onChange={(event) => {
+                setDraft(event.target.value.slice(0, LIMITS.systemPromptChars));
+                setSaved(false);
+              }}
+            />
+            <p className="drawer-hint">
+              Shown to the model before every chat. Skills selected with <code className="mono">/name</code> are
+              added on top for that message only.
+            </p>
+            <div className="card-actions">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!dirty || !valid}
+                onClick={savePrompt}
+              >
+                Save prompt
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={draft === MODEL_SYSTEM_PROMPT}
+                onClick={() => {
+                  setDraft(MODEL_SYSTEM_PROMPT);
+                  onUpdate({ systemPrompt: MODEL_SYSTEM_PROMPT });
+                  setSaved(false);
+                }}
+              >
+                <IconRefresh size={13} />
+                Restore default
+              </button>
+            </div>
+            {saved && !dirty ? <span className="field-ok mono">Prompt saved on this device.</span> : null}
+            {!valid ? (
+              <span className="field-error" role="alert">
+                The system prompt cannot be empty.
+              </span>
+            ) : null}
+          </div>
+
           <label className="slider-row">
             <span className="slider-label">
               <span>Temperature</span>
@@ -77,14 +156,6 @@ export function ControlsDrawer({ open, settings, onUpdate, onClose }: ControlsDr
             />
             <span className="slider-hint">Upper bound on the reply length. Long CPU replies take longer.</span>
           </label>
-          <div className="drawer-note">
-            <span className="kicker mono">System prompt</span>
-            <p>{settings.systemPrompt}</p>
-            <span className="mono drawer-note-meta">
-              {settings.systemPrompt.length.toLocaleString()}/{LIMITS.systemPromptChars.toLocaleString()} chars
-              · edit in Settings
-            </span>
-          </div>
         </div>
         <footer className="drawer-foot">
           <button

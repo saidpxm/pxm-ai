@@ -24,8 +24,8 @@ This document describes the built ecosystem: the Phase 1 web platform and the Ph
                                                      │
                        ┌─────────────────────────────┴─────────────────────────────┐
                        ▼                                                           ▼
-         Ollama at 127.0.0.1:11434                                huggingface.co/saidpxm/pxm-1.0
-         saidpxm/pxm-1.0 (Qwen3.5-2B derivative)                  PXM-1.0.Q4_K_M.gguf + CI release
+         Ollama at 127.0.0.1:11434                                registry.ollama.ai/v2/saidpxm/pxm-1.0
+         saidpxm/pxm-1.0 (Qwen3.5-2B derivative)                  PXM-1.0.Q4_K_M.gguf (public blob) +
          or bundled llama-server on loopback                      manifest on GitHub Releases
 ```
 
@@ -97,9 +97,13 @@ Site artifact:
 ### Shared UI
 
 - React 19 + TypeScript under `apps/desktop-mobile/ui`, consuming `@pxm/design-tokens` and `@pxm/model-meta`; bundled fonts (`@fontsource-variable/inter`, `@fontsource-variable/jetbrains-mono`); Vite with relative `base: "./"`.
-- Workspace: collapsible history sidebar, new chat, markdown/code chat view, system prompt editor, temperature/top-p/max-token controls, reset-to-model-defaults, three-theme switcher, model manager view and settings view.
+- Workspace: collapsible history sidebar, new chat, markdown/code chat view, editable system prompt in the Chat `Prompt & params` drawer and Settings, temperature/top-p/max-token controls, reset-to-model-defaults, three-theme switcher, model manager view and settings view.
+- Harness features:
+  - **Skills view and slash commands.** Four built-in skills plus custom skills (up to 24, Zod-validated, editable/enable-able/deletable, restore built-ins). Leading `/id` commands are stripped from the user message and their instructions are appended to that request's system prompt by `composeSystemPrompt`, bounded to 4,000 characters. The composer offers a filtered keyboard-navigable slash menu and skill chips; disabled or unknown commands are not executed.
+  - **Subagent.** `buildSubagentRequest` constructs one isolated model call with the user's base prompt, editable subagent instructions, invoked skills, the delegated task and at most 8 recent turns / 6,000 characters of bounded conversation context. The request goes through the same local or remote runtime; the result is persisted with optional `kind: "subagent"` and `task` metadata and rendered as a labelled message with the delegated task. There are no tools, network permissions or repeated autonomous turns.
+  - **Fork.** `forkConversation` clones the message prefix up to and including the chosen message into a new conversation with fresh IDs and a bounded title, then selects and persists it. The source conversation is untouched.
 - Markdown is parsed by a pure block parser into React nodes. No `dangerouslySetInnerHTML`; raw HTML is displayed as text; links are rendered only for `https:` URLs; code blocks have a copy button.
-- Settings and chats persist in `localStorage` under `pxm-client-settings-v1` and `pxm-client-conversations-v1`, Zod-validated on read and capped at 50 conversations, 200 messages each and 60,000 characters per message. The remote bearer token lives only in React state.
+- Settings, chats and skills persist in `localStorage` under `pxm-client-settings-v1`, `pxm-client-conversations-v1` and `pxm-client-skills-v1`, Zod-validated on read and capped at 50 conversations, 200 messages each and 60,000 characters per message, with 24 skills and per-field skill limits. Subagent fields are optional so existing conversations remain valid. The remote bearer token lives only in React state.
 - Runtime selection: Tauri when `__TAURI_INTERNALS__` exists, Capacitor Android when the native platform is reported, otherwise a browser preview runtime that talks to local Ollama for UI development.
 
 ### Tauri v2 desktop shell
@@ -108,7 +112,7 @@ Site artifact:
 - **Capabilities:** single `default.json` with only `core:default`; `withGlobalTauri: false`, `freezePrototype: true`, asset protocol disabled.
 - **CSP (production):** `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'`. A separate `devCsp` allows the Vite dev server only.
 - **Manifest fetch:** HTTPS GET of `release-manifest.json` from `PXM_RELEASES_BASE_URL` (compile-time env, default GitHub latest release), 8 s timeout, 256 KiB cap, allowlisted hosts and redirect targets only.
-- **Model download:** source must start with `https://huggingface.co/saidpxm/pxm-1.0/resolve/` and stay on the shared HTTPS host allowlist across up to 10 redirects. The file streams to app data `models/PXM-1.0.Q4_K_M.gguf.part` while SHA-256 is computed, with a 2 GiB size ceiling, declared-size checks and progress events on `model://progress`. On mismatch or error the part file is deleted; on success it atomically replaces the previous model. The bundled runtime is stopped before replacing or deleting the model.
+- **Model download:** the manifest points at the public Ollama registry blob (`https://registry.ollama.ai/v2/saidpxm/pxm-1.0/blobs/sha256:<digest>`); the source must start with that prefix (or the legacy Hugging Face repository prefix) and stay on the shared HTTPS host allowlist across up to 10 redirects. The file streams to app data `models/PXM-1.0.Q4_K_M.gguf.part` while SHA-256 is computed, with a 2 GiB size ceiling, declared-size checks and progress events on `model://progress`. On mismatch or error the part file is deleted; on success it atomically replaces the previous model. The bundled runtime is stopped before replacing or deleting the model.
 - **Bundled inference:** `llama-server` from the pinned llama.cpp release is staged into `src-tauri/resources/llama/` at build time. It is started on a free `127.0.0.1` port (`-m <model> --host 127.0.0.1 --port <port> -c 8192 -t <2–8> -np 1`), polled on `/health`, and queried at `/v1/chat/completions`. Ollama at `127.0.0.1:11434` is preferred when it exposes `saidpxm/pxm-1.0`; otherwise the bundled runtime is used. Both paths are loopback-only with proxy disabled.
 - **Chat validation:** roles only `user`/`assistant`, 1–20 messages, content ≤ 4,000 chars each, system prompt ≤ 4,000 chars, temperature 0–1.5, top-p 0.1–1.0, max tokens 16–1024; upstream responses are byte-capped, timed out at 120 s and trimmed to 64,000 characters. The model id is fixed to `saidpxm/pxm-1.0`; `stream:false` and `think:false`.
 - **macOS bundle:** hardened runtime with entitlements allowing JIT/unsigned executable memory and disabling library validation so the bundled llama.cpp runtime can load; minimum system version 11.0; CI ad-hoc signs the runtime and app unless a Developer ID certificate is configured.
@@ -118,7 +122,7 @@ Site artifact:
 - Capacitor 9 project (`applicationId ai.pxm.mobile`), `minSdk 29`, `compileSdk 37`, `targetSdk 37`, Java 21, AGP 9.4.1, Gradle 9.8.2, `arm64-v8a` only.
 - `PxmNativePlugin.java` (registered in `MainActivity`):
   - `getModelStatus` — app-private `files/models/PXM-1.0.Q4_K_M.gguf`.
-  - `downloadModel({ url, sha256, sizeBytes })` — pinned repository prefix, HTTPS allowlist, redirect re-validation, streaming SHA-256, size enforcement, `.part` cleanup, rename only after verification, `downloadProgress` event with `{ receivedBytes, totalBytes, percent }`.
+  - `downloadModel({ url, sha256, sizeBytes })` — pinned Ollama registry blob prefix (or legacy Hugging Face prefix), HTTPS allowlist including `registry.ollama.ai`, redirect re-validation, streaming SHA-256, size enforcement, `.part` cleanup, rename only after verification, `downloadProgress` event with `{ receivedBytes, totalBytes, percent }`.
   - `verifyModel({ sha256 })` — hashes the stored file and reports `verified`, `mismatch` or `missing`.
   - `deleteModel`, `cancelDownload`; cancellation also runs in `handleOnDestroy`.
 - `llama-cpp-capacitor` is loaded lazily and uses the prebuilt `libllama-cpp-arm64.so` through JNI (`initLlama`, `completion`, `stopCompletion`, `release`). A pnpm patch removes the plugin's incompatible pinned AGP/CMake build in favour of Capacitor's AGP and the shipped JNI library.
@@ -193,7 +197,7 @@ Signing secrets: Apple (`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPL
 ### Manifest and publication
 
 1. `release.yml` downloads the four artifacts into `release-artifacts/` and rejects anything other than the four canonical files.
-2. `pnpm release:manifest` (`scripts/release-manifest.ts`) hashes every artifact, resolves the model SHA-256 and size from `PXM_MODEL_SHA256`/`PXM_MODEL_SIZE_BYTES` repository variables or from the Hugging Face tree API, validates against `ReleaseManifestSchema`, and writes `release-manifest.json` and `SHA256SUMS.txt`. The tag must equal `v1.0.0` (the version in `@pxm/model-meta`) so artifact names and manifest cannot diverge.
+2. `pnpm release:manifest` (`scripts/release-manifest.ts`) hashes every artifact, resolves the model SHA-256 and size from `PXM_MODEL_SHA256`/`PXM_MODEL_SIZE_BYTES` repository variables or from the Ollama registry manifest (`registry.ollama.ai/v2/saidpxm/pxm-1.0/manifests/latest`), validates against `ReleaseManifestSchema`, and writes `release-manifest.json` and `SHA256SUMS.txt`. The tag must equal `v1.0.0` (the version in `@pxm/model-meta`) so artifact names and manifest cannot diverge.
 3. `pnpm release:manifest:verify` re-hashes the files and checks the manifest and checksum file agree.
 4. `actions/attest-build-provenance` attaches GitHub OIDC build provenance to all six files (installers, APK, manifest, checksums).
 5. `gh release create` publishes the release (or `gh release upload --clobber` updates an existing one) with notes from `docs/release-notes-1.0.0.md`.
@@ -213,7 +217,7 @@ Signing secrets: Apple (`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPL
 
 ## 8. Locked decisions
 
-- Model: `saidpxm/pxm-1.0` served from `huggingface.co/saidpxm/pxm-1.0`, primary release repository `github.com/saidpxm/pxm-ai`, published as a GitHub Release named by tag `v1.0.0`.
+- Model: `saidpxm/pxm-1.0`, distributed via Ollama (`ollama run saidpxm/pxm-1.0`) and the public registry blob at `registry.ollama.ai/v2/saidpxm/pxm-1.0`; primary release repository `github.com/saidpxm/pxm-ai`, published as a GitHub Release named by tag `v1.0.0`. Legacy Hugging Face download prefixes stay allowlisted for compatibility.
 - Benchmark figures are upstream base-model reference scores (Qwen3.5-2B lineage), not independent PXM 1.0 runs; comparison columns show the published scores of real reference models Qwen3-1.7B and Qwen3-4B-2507. The disclosure stays visible until measured PXM 1.0 evaluations replace it.
 - Client stack: Tauri v2 desktop + Capacitor Android sharing one React 19/TypeScript UI; built-in model manager; Ollama preferred, bundled llama.cpp fallback; offline-first with opt-in HTTPS remote mode.
 - Backend stack: Hono 4 + Zod 4 on Node.js; remote chat disabled by default.

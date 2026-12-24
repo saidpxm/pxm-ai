@@ -19,6 +19,10 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   createdAt: number;
+  /** "subagent" marks a result produced by a delegated subagent run. */
+  kind?: "chat" | "subagent";
+  /** The delegated task, stored for subagent result messages. */
+  task?: string;
 }
 
 export interface Conversation {
@@ -69,6 +73,8 @@ const MessageSchema = z
     role: z.enum(["user", "assistant"]),
     content: z.string().min(1).max(MAX_STORED_CONTENT),
     createdAt: z.number().int().nonnegative(),
+    kind: z.enum(["chat", "subagent"]).optional(),
+    task: z.string().min(1).max(LIMITS.promptChars).optional(),
   })
   .strict();
 

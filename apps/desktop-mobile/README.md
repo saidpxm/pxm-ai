@@ -25,7 +25,9 @@ apps/desktop-mobile/
 │       ├── manifest.ts        ReleaseManifestSchema validation over HTTP/commands
 │       ├── remote.ts          HTTPS-only remote endpoint validation + relay client
 │       ├── storage.ts         Zod-validated localStorage with strict caps
-│       ├── history.ts         token/history budgeting and title helpers
+│       ├── history.ts         token/history budgeting, titles and conversation fork
+│       ├── skills.ts          built-in/custom skills, slash parsing and prompt budgeting
+│       ├── subagent.ts        isolated bounded subagent request builder
 │       └── errors.ts          non-technical error mapping
 ├── src-tauri/
 │   ├── src/lib.rs             Tauri commands: manifest, download, verify, delete, chat
@@ -47,9 +49,12 @@ apps/desktop-mobile/
 
 - **Sidebar:** collapsible chat history, new chat, active model status, platform badge, theme switcher.
 - **Chat:** distraction-free markdown/code stream rendered by a pure parser into React nodes (`Markdown.tsx`). There is no `dangerouslySetInnerHTML`; raw HTML in a reply is shown as text. Links are allowed only for `https:` URLs. Code blocks have a copy button.
-- **Prompt and sampling:** system prompt editor (4,000-char cap), temperature (0–1.5), top-p (0.1–1.0), max tokens (16–1024). Reset restores the PXM 1.0 prompt and defaults from `@pxm/model-meta`.
+- **Prompt and sampling:** the system prompt is editable from the Chat header's `Prompt & params` drawer and from Settings (4,000-character cap, non-empty validation, save confirmation, Restore default), and is shown on the empty chat screen with an Edit shortcut. Temperature (0–1.5), top-p (0.1–1.0) and max tokens (16–1024) restore to the PXM 1.0 defaults from `@pxm/model-meta`.
+- **Skills:** a dedicated Skills view lists four built-in skills and supports creating, editing, enabling/disabling, deleting and restoring them (up to 24 skills; name 40 chars, description 140, instructions 1,500). Type `/` in the composer for a keyboard-navigable filter menu, tap a skill chip, or type leading commands such as `/reviewer /tutor review this`. Invoked skills are appended to that request's system prompt inside the 4,000-character budget; disabled skills cannot be invoked.
+- **Subagent:** the Chat header's Subagent button opens a drawer for a task and editable subagent instructions. The run is one separate model call through the same local or remote runtime, with its own system prompt and up to 8 recent turns / 6,000 characters of context. The reply is stored with `kind: "subagent"` and the delegated task and appears as a labelled `SUBAGENT` message. It has no tools, network access or autonomous loop.
+- **Fork:** every message has a Fork action that creates a new conversation from the message prefix (new IDs, bounded title), selects it and persists it; the original conversation is unchanged.
 - **Themes:** Obsidian Matte, Paper Daylight and Terminal Monochrome from `@pxm/design-tokens`; Inter Variable for prose, JetBrains Mono Variable for code.
-- **Local storage:** `localStorage` only (`pxm-client-settings-v1`, `pxm-client-conversations-v1`), Zod-validated on read, capped at 50 conversations, 200 messages each and 60,000 characters per message. Corrupt values fall back to defaults. The remote token is never persisted.
+- **Local storage:** `localStorage` only (`pxm-client-settings-v1`, `pxm-client-conversations-v1`, `pxm-client-skills-v1`), Zod-validated on read, with 50 conversations, 200 messages each, 60,000 characters per message, and strict skill limits. Subagent `kind`/`task` fields are optional for compatibility with existing stored conversations, and corrupt values fall back to defaults. The remote token is never persisted.
 - **Remote mode (opt-in):** the endpoint must be a bare `https://` origin (no path, query, fragment, credentials or non-443 port). `GET /v1/health` is probed before use, chat goes to `POST /v1/chat` with a bearer token held in React state, 90 s timeout and bounded responses. 404/401/429 map to fixed non-technical messages.
 
 ## Desktop runtime (Tauri v2)
@@ -76,7 +81,7 @@ The webview holds no filesystem, shell or network capabilities. `tauri.conf.json
 
 Download safety:
 
-- Source must start with `https://huggingface.co/saidpxm/pxm-1.0/resolve/`, use HTTPS on port 443 with no credentials, and stay on the shared host allowlist across redirects (max 10).
+- Source must start with the Ollama registry blob prefix `https://registry.ollama.ai/v2/saidpxm/pxm-1.0/blobs/sha256:` (or the legacy Hugging Face prefix `https://huggingface.co/saidpxm/pxm-1.0/resolve/`), use HTTPS on port 443 with no credentials, and stay on the shared host allowlist across redirects (max 10).
 - The download and delete paths share an async mutex; the sidecar is stopped before replacing or removing a model.
 - The bundled runtime is killed on `RunEvent::Exit`.
 
@@ -98,7 +103,7 @@ Linux binaries link against common system libraries (`libstdc++`, `libgomp`, Ope
 - `ui/lib/runtimes/android.ts` registers the `PxmNative` Capacitor plugin and dynamically imports `llama-cpp-capacitor`.
 - `PxmNativePlugin.java`:
   - `getModelStatus` → `{ present, sizeBytes, filePath }` in app-private `files/models/`.
-  - `downloadModel({ url, sha256, sizeBytes })` → background thread, pinned-prefix + allowlist URL check, HTTPS only, redirects re-validated (max 6), streaming SHA-256, enforced size, `.part` cleanup on failure/cancel, rename only after SHA-256 matches. Emits `downloadProgress` `{ receivedBytes, totalBytes, percent }`.
+  - `downloadModel({ url, sha256, sizeBytes })` → background thread, pinned-prefix (Ollama registry blob or legacy Hugging Face) + allowlist URL check, HTTPS only, redirects re-validated (max 6), streaming SHA-256, enforced size, `.part` cleanup on failure/cancel, rename only after SHA-256 matches. Emits `downloadProgress` `{ receivedBytes, totalBytes, percent }`.
   - `verifyModel({ sha256 })` → `{ status, actual, sizeBytes }`.
   - `deleteModel`, `cancelDownload`; active downloads are cancelled in `handleOnDestroy`.
 - `android/app/src/main/AndroidManifest.xml`: `allowBackup=false`, `dataExtractionRules`, `usesCleartextTraffic=false`, `networkSecurityConfig`, `MainActivity` is the only exported component; no FileProvider or app-defined components, and AndroidX's exported `ProfileInstallReceiver` is removed during manifest merge. The merged manifest's only provider is the non-exported AndroidX `InitializationProvider`.
@@ -119,7 +124,7 @@ pnpm install --frozen-lockfile
 
 # Shared UI
 pnpm --filter @pxm/desktop-mobile dev        # browser preview runtime at http://127.0.0.1:5173
-pnpm --filter @pxm/desktop-mobile test       # Vitest unit tests
+pnpm --filter @pxm/desktop-mobile test       # Vitest unit tests (core + harness features)
 pnpm --filter @pxm/desktop-mobile typecheck
 pnpm --filter @pxm/desktop-mobile build      # tsc + vite build -> dist/
 

@@ -1,4 +1,5 @@
 import { LIMITS } from "@pxm/model-meta";
+import type { ChatMessage, Conversation } from "./storage";
 
 export interface ChatTurn {
   role: "user" | "assistant";
@@ -45,6 +46,31 @@ export function conversationTitle(text: string): string {
   const collapsed = text.replace(/\s+/g, " ").trim();
   if (!collapsed) return "New chat";
   return collapsed.length > 48 ? `${collapsed.slice(0, 47).trimEnd()}…` : collapsed;
+}
+
+/**
+ * Creates a new conversation that branches from an existing one up to and
+ * including the chosen message. Returns null when the message is missing.
+ */
+export function forkConversation(
+  conversation: Conversation,
+  messageId: string,
+  now: number = Date.now(),
+): Conversation | null {
+  const index = conversation.messages.findIndex((message) => message.id === messageId);
+  if (index === -1) return null;
+  const messages: ChatMessage[] = conversation.messages.slice(0, index + 1).map((message) => ({
+    ...message,
+    id: makeId("msg"),
+  }));
+  const rawTitle = `Fork · ${conversation.title}`;
+  return {
+    id: makeId("conv"),
+    title: rawTitle.length > 80 ? `${rawTitle.slice(0, 79).trimEnd()}…` : rawTitle,
+    messages,
+    createdAt: now,
+    updatedAt: now,
+  };
 }
 
 export function makeId(prefix: string): string {

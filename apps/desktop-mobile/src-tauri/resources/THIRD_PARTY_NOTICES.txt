@@ -28,6 +28,6 @@ Capacitor and llama-cpp-capacitor (Android build)
 Model weights
 -------------
 
-PXM 1.0 (saidpxm/pxm-1.0) is published at https://huggingface.co/saidpxm/pxm-1.0.
+PXM 1.0 (saidpxm/pxm-1.0) is distributed through Ollama at https://ollama.com/saidpxm/pxm-1.0 and its public blob registry at https://registry.ollama.ai/v2/saidpxm/pxm-1.0.
 Base-model reference scores are documented on the project site and are not independent
 PXM 1.0 evaluation runs.

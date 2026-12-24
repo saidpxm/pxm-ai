@@ -6,10 +6,20 @@ import { IconMenu, IconShield } from "./components/Icons";
 import { ModelView, type ManifestState } from "./components/ModelView";
 import { SettingsView } from "./components/SettingsView";
 import { Sidebar } from "./components/Sidebar";
+import { SkillsView } from "./components/SkillsView";
+import { SubagentDrawer } from "./components/SubagentDrawer";
 import { ThemeSwitcher, useTheme } from "./components/ThemeSwitcher";
 import { RuntimeError, runtimeErrorMessage } from "./lib/errors";
-import { buildHistory, conversationTitle, makeId } from "./lib/history";
+import { buildHistory, conversationTitle, forkConversation, makeId } from "./lib/history";
 import { createRuntime, type DownloadProgress, type Runtime, type RuntimeStatus, type VerifyResult } from "./lib/runtime";
+import {
+  DEFAULT_SKILLS,
+  composeSystemPrompt,
+  loadSkills,
+  resolveSlashSkills,
+  saveSkills,
+  type Skill,
+} from "./lib/skills";
 import {
   DEFAULT_SETTINGS,
   loadConversations,
@@ -19,11 +29,13 @@ import {
   type Conversation,
   type Settings,
 } from "./lib/storage";
+import { buildSubagentRequest, DEFAULT_SUBAGENT_INSTRUCTIONS } from "./lib/subagent";
 import type { View } from "./lib/view";
 
 interface PendingState {
   conversationId: string;
   controller: AbortController;
+  kind: "chat" | "subagent";
 }
 
 interface ToastState {
@@ -33,6 +45,7 @@ interface ToastState {
 
 const VIEW_META: Record<View, { kicker: string; label: string }> = {
   chat: { kicker: "Workspace", label: "Chat" },
+  skills: { kicker: "Harness", label: "Skills" },
   model: { kicker: "Runtime", label: "Model manager" },
   settings: { kicker: "Preferences", label: "Settings" },
 };
@@ -49,6 +62,7 @@ export function App() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
+  const [skills, setSkills] = useState<Skill[]>(() => loadSkills());
   const [conversations, setConversations] = useState<Conversation[]>(() => loadConversations());
   const [activeId, setActiveId] = useState<string | null>(null);
   const [token, setToken] = useState("");
@@ -68,6 +82,7 @@ export function App() {
 
   const [chatNotice, setChatNotice] = useState<ChatNotice | null>(null);
   const [controlsOpen, setControlsOpen] = useState(false);
+  const [subagentOpen, setSubagentOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const activeConversation = useMemo(
@@ -96,6 +111,10 @@ export function App() {
   }, [settings]);
 
   useEffect(() => {
+    saveSkills(skills);
+  }, [skills]);
+
+  useEffect(() => {
     saveConversations(conversations);
   }, [conversations]);
 
@@ -111,7 +130,8 @@ export function App() {
   useEffect(() => {
     if (view === "model" || view === "chat") void refreshStatus();
     if (view !== "chat" && controlsOpen) setControlsOpen(false);
-  }, [view, refreshStatus, controlsOpen]);
+    if (view !== "chat" && subagentOpen) setSubagentOpen(false);
+  }, [view, refreshStatus, controlsOpen, subagentOpen]);
 
   const updateSettings = useCallback((patch: Partial<Settings>) => {
     setSettings((previous) => {
@@ -126,6 +146,29 @@ export function App() {
         sidebarCollapsed: next.sidebarCollapsed,
       };
     });
+  }, []);
+
+  const saveSkill = useCallback((skill: Skill) => {
+    setSkills((previous) => {
+      const exists = previous.some((entry) => entry.id === skill.id);
+      return exists
+        ? previous.map((entry) => (entry.id === skill.id ? skill : entry))
+        : [...previous, skill];
+    });
+  }, []);
+
+  const deleteSkill = useCallback((id: string) => {
+    setSkills((previous) => previous.filter((skill) => skill.id !== id));
+  }, []);
+
+  const toggleSkill = useCallback((id: string, enabled: boolean) => {
+    setSkills((previous) =>
+      previous.map((skill) => (skill.id === id ? { ...skill, enabled } : skill)),
+    );
+  }, []);
+
+  const resetSkills = useCallback(() => {
+    setSkills(DEFAULT_SKILLS);
   }, []);
 
   const navigate = useCallback((next: View) => {
@@ -154,6 +197,22 @@ export function App() {
       setActiveId((current) => (current === id ? null : current));
     },
     [],
+  );
+
+  const forkFromMessage = useCallback(
+    (messageId: string) => {
+      const current = conversations.find((conversation) => conversation.id === activeId);
+      if (!current) return;
+      const forked = forkConversation(current, messageId);
+      if (!forked) return;
+      if (pendingRef.current?.conversationId === current.id) return;
+      setConversations((previous) => [forked, ...previous]);
+      setActiveId(forked.id);
+      setView("chat");
+      setChatNotice(null);
+      showToast("info", `Forked conversation from this message (${forked.messages.length} messages).`);
+    },
+    [activeId, conversations, showToast],
   );
 
   const fetchManifest = useCallback(async () => {
@@ -245,8 +304,18 @@ export function App() {
   }, [runtime, downloading, verifying, refreshStatus, showToast]);
 
   const sendMessage = useCallback(
-    (text: string): boolean => {
+    (rawText: string): boolean => {
       if (pendingRef.current) return false;
+
+      const resolved = resolveSlashSkills(rawText, skills);
+      if (!resolved.text) {
+        setChatNotice({
+          tone: "info",
+          text: "Type a task after the slash command, for example /reviewer review this function.",
+        });
+        return false;
+      }
+      const text = resolved.text;
 
       const now = Date.now();
       const userMessage = {
@@ -283,13 +352,13 @@ export function App() {
 
       const history = buildHistory(updated.messages);
       const controller = new AbortController();
-      const nextPending: PendingState = { conversationId, controller };
+      const nextPending: PendingState = { conversationId, controller, kind: "chat" };
       pendingRef.current = nextPending;
       setPending(nextPending);
 
       const request = {
         messages: history,
-        systemPrompt: settings.systemPrompt,
+        systemPrompt: composeSystemPrompt(settings.systemPrompt, resolved.skills),
         temperature: settings.temperature,
         topP: settings.topP,
         maxTokens: settings.maxTokens,
@@ -341,7 +410,102 @@ export function App() {
 
       return true;
     },
-    [activeId, conversations, runtime, settings, token],
+    [activeId, conversations, runtime, settings, skills, token],
+  );
+
+  const runSubagent = useCallback(
+    (rawTask: string, rawInstructions: string): boolean => {
+      if (pendingRef.current) return false;
+      const cleanTask = rawTask.trim();
+      if (!cleanTask) return false;
+
+      const resolved = resolveSlashSkills(cleanTask, skills);
+      const taskText = (resolved.text || cleanTask).slice(0, 4000);
+      const now = Date.now();
+      const existing = activeId
+        ? conversations.find((conversation) => conversation.id === activeId) ?? null
+        : null;
+      const conversationId = existing?.id ?? makeId("conv");
+      const created: Conversation | null = existing
+        ? null
+        : {
+            id: conversationId,
+            title: `Subagent · ${conversationTitle(taskText)}`,
+            messages: [],
+            createdAt: now,
+            updatedAt: now,
+          };
+      if (created) {
+        setConversations((previous) => [created, ...previous]);
+      }
+      setActiveId(conversationId);
+      setView("chat");
+      setChatNotice(null);
+
+      const request = buildSubagentRequest({
+        task: taskText,
+        instructions: rawInstructions.trim() || DEFAULT_SUBAGENT_INSTRUCTIONS,
+        baseSystemPrompt: settings.systemPrompt,
+        conversation: existing,
+        skills: resolved.skills,
+        temperature: settings.temperature,
+        topP: settings.topP,
+        maxTokens: settings.maxTokens,
+      });
+      const controller = new AbortController();
+      const nextPending: PendingState = { conversationId, controller, kind: "subagent" };
+      pendingRef.current = nextPending;
+      setPending(nextPending);
+
+      void runtime
+        .chat(request, {
+          mode: settings.mode,
+          endpoint: settings.remoteEndpoint,
+          token,
+        })
+        .then((result) => {
+          const answeredAt = Date.now();
+          const assistantMessage = {
+            id: makeId("msg"),
+            role: "assistant" as const,
+            content: result.content,
+            createdAt: answeredAt,
+            kind: "subagent" as const,
+            task: taskText,
+          };
+          setConversations((previous) =>
+            previous.map((conversation) =>
+              conversation.id === conversationId
+                ? {
+                    ...conversation,
+                    messages: [...conversation.messages, assistantMessage],
+                    updatedAt: answeredAt,
+                  }
+                : conversation,
+            ),
+          );
+          if (result.runtime === "remote") {
+            setChatNotice({
+              tone: "info",
+              text: `Subagent answered by ${result.model} through your configured remote endpoint.`,
+            });
+          }
+        })
+        .catch((error: unknown) => {
+          const aborted = error instanceof RuntimeError && error.code === "ABORTED";
+          setChatNotice({
+            tone: aborted ? "info" : "error",
+            text: runtimeErrorMessage(error),
+          });
+        })
+        .finally(() => {
+          if (pendingRef.current === nextPending) pendingRef.current = null;
+          setPending((current) => (current === nextPending ? null : current));
+        });
+
+      return true;
+    },
+    [activeId, conversations, runtime, settings, skills, token],
   );
 
   const stopGeneration = useCallback(() => {
@@ -406,16 +570,30 @@ export function App() {
               conversation={activeConversation}
               pending={pending !== null}
               pendingHere={pendingHere}
+              pendingKind={pendingHere ? pending?.kind ?? null : null}
               canCancel={runtime.capabilities.cancel}
               status={status}
               mode={settings.mode}
+              systemPrompt={settings.systemPrompt}
+              skills={skills}
               notice={chatNotice}
               controlsOpen={controlsOpen}
               onOpenControls={() => setControlsOpen(true)}
+              onOpenSubagent={() => setSubagentOpen(true)}
+              onOpenSkills={() => navigate("skills")}
               onOpenModel={() => navigate("model")}
               onOpenSettings={() => navigate("settings")}
               onSend={sendMessage}
               onStop={stopGeneration}
+              onForkMessage={forkFromMessage}
+            />
+          ) : view === "skills" ? (
+            <SkillsView
+              skills={skills}
+              onSave={saveSkill}
+              onDelete={deleteSkill}
+              onToggle={toggleSkill}
+              onReset={resetSkills}
             />
           ) : view === "model" ? (
             <ModelView
@@ -449,6 +627,14 @@ export function App() {
         settings={settings}
         onUpdate={updateSettings}
         onClose={() => setControlsOpen(false)}
+      />
+
+      <SubagentDrawer
+        open={subagentOpen && view === "chat"}
+        hasContext={(activeConversation?.messages.length ?? 0) > 0}
+        pending={pending !== null}
+        onRun={runSubagent}
+        onClose={() => setSubagentOpen(false)}
       />
 
       {toast ? (

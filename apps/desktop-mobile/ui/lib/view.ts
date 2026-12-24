@@ -1,1 +1,1 @@
-export type View = "chat" | "model" | "settings";
+export type View = "chat" | "skills" | "model" | "settings";
